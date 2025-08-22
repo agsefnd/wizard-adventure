@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wizard and Cat Adventure</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(to bottom, #1a237e, #311b92);
+        }
+
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #uiContainer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background-color: rgba(0, 0, 0, 0.6);
+            padding: 15px;
+            border-radius: 10px;
+            max-width: 300px;
+            z-index: 2;
+        }
+
+        h1 {
+            font-size: 24px;
+            margin-bottom: 15px;
+            color: #ffcc00;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        p {
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+
+        .controls {
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .key {
+            display: inline-block;
+            background-color: rgba(255, 255, 255, 0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin: 0 2px;
+            font-family: monospace;
+        }
+
+        #scoreContainer {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: white;
+            background-color: rgba(0, 0, 0, 0.6);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: right;
+            z-index: 2;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            color: white;
+            z-index: 3;
+            display: none;
+        }
+
+        button {
+            background-color: #ffcc00;
+            color: #333;
+            border: none;
+            padding: 10px 20px;
+            margin-top: 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #ffdd44;
+        }
+
+        .character-selector {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 15px;
+        }
+
+        .character-btn {
+            background-color: #5c6bc0;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .character-btn.active {
+            background-color: #ff9800;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <audio id="backgroundAudio" src="preview.mp3" loop></audio>
+
+    <div id="uiContainer">
+        <h1>Wizard & Cat Adventure</h1>
+        <p>Help the wizard collect magical shrimps while keeping his cat companion safe from wandering too far!</p>
+        <div class="controls">
+            <p><strong>Controls:</strong></p>
+            <p>Move: <span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span></p>
+            <p>Jump: <span class="key">Space</span></p>
+            <p>Switch Character: <span class="key">Tab</span></p>
+        </div>
+        <div class="character-selector">
+            <div class="character-btn active" id="wizardBtn">Wizard</div>
+            <div class="character-btn" id="catBtn">Cat</div>
+        </div>
+    </div>
+
+    <div id="scoreContainer">
+        <p>Shrimps Collected: <span id="orbCount">0</span>/10</p>
+        <p>Current Character: <span id="characterName">Wizard</span></p>
+    </div>
+
+    <div id="gameOver">
+        <h2 id="gameOverTitle">Congratulations!</h2>
+        <p id="gameOverMessage">You've collected all the magical shrimps!</p>
+        <button id="restartButton">Play Again</button>
+    </div>
+
+    <script>
+        // Main game variables
+        let scene, camera, renderer;
+        let wizard, cat;
+        let shrimp = [];
+        let enemies = [];
+        let orbCount = 0;
+        let keys = {};
+        let mixerWizard, mixerCat, mixerGhost;
+        let clock = new THREE.Clock();
+        let treeModel;
+        let gameOver = false;
+        let animationFrameId;
+        let wizardAction, catAction, ghostAction;
+        let ghostModel;
+        let currentCharacter;
+        
+        let obstacles = [];
+        let wizardBox, catBox;
+        let audio; // Deklarasi variabel audio
+
+        // Initialize the game
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+            scene.fog = new THREE.Fog(0x000000, 50, 80);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 10);
+
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gameCanvas'), antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            const ambientLight = new THREE.AmbientLight(0x606060);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(1, 1, 0.5).normalize();
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+            
+            const hemisphereLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5);
+            scene.add(hemisphereLight);
+
+            loadModels();
+            loadShrimp();
+            loadGhostModel();
+
+            loadTreeModel(createEnvironment);
+
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.load('moon.png', (texture) => {
+                const moonMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
+                const moonSprite = new THREE.Sprite(moonMaterial);
+                moonSprite.scale.set(15, 15, 1);
+                moonSprite.position.set(0, 10, -50);
+                scene.add(moonSprite);
+            });
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', onKeyDown);
+            window.addEventListener('keyup', onKeyUp);
+
+            audio = document.getElementById('backgroundAudio');
+            // Menambahkan event listener untuk memulai audio saat ada interaksi pertama
+            document.body.addEventListener('click', function startAudio() {
+                audio.play().catch(e => console.error("Autoplay was prevented:", e));
+                document.body.removeEventListener('click', startAudio);
+            }, { once: true });
+
+            animate();
+        }
+
+        function loadTreeModel(callback) {
+            const loader = new THREE.GLTFLoader();
+            loader.load(
+                'trees.glb',
+                function(gltf) {
+                    treeModel = gltf.scene;
+                    treeModel.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                        }
+                    });
+                    if (callback) callback();
+                },
+                undefined,
+                function(error) {
+                    console.error('An error occurred loading the tree model:', error);
+                    createFallbackTrees();
+                }
+            );
+        }
+
+        function createEnvironment() {
+            obstacles.forEach(obstacle => {
+                if(obstacle.parent) {
+                    obstacle.parent.remove(obstacle);
+                }
+            });
+            obstacles = [];
+
+            const groundGeometry = new THREE.PlaneGeometry(60, 60, 1, 1);
+            const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x330000 });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            const obstacleGeometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            const obstacleMaterial = new THREE.MeshStandardMaterial({ color: 0x8d6e63 });
+
+            for (let i = 0; i < 15; i++) {
+                const obstacle = new THREE.Mesh(obstacleGeometry, obstacleMaterial);
+                obstacle.position.x = Math.random() * 50 - 25;
+                obstacle.position.z = Math.random() * 50 - 25;
+                obstacle.position.y = 0.75;
+                obstacle.castShadow = true;
+                obstacle.receiveShadow = true;
+                scene.add(obstacle);
+                obstacles.push(obstacle);
+            }
+
+            if (treeModel) {
+                const treePositions = [];
+                for (let i = 0; i < 10; i++) {
+                    const x = Math.random() * 55 - 27.5;
+                    const z = Math.random() * 55 - 27.5;
+                    treePositions.push(new THREE.Vector3(x, 0, z));
+                }
+
+                treePositions.forEach(position => {
+                    const tree = treeModel.clone();
+                    tree.position.copy(position);
+                    tree.position.y = 1.2;
+                    tree.scale.set(1.8, 1.8, 1.8);
+                    scene.add(tree);
+                    obstacles.push(tree);
+                });
+            } else {
+                createFallbackTrees();
+            }
+        }
+
+        function createFallbackTrees() {
+            for (let i = 0; i < 25; i++) {
+                const trunkGeometry = new THREE.CylinderGeometry(0.2, 0.3, 2, 8);
+                const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6d4c41 });
+                const leavesGeometry = new THREE.ConeGeometry(0.8, 1.5, 8);
+                const leavesMaterial = new THREE.MeshStandardMaterial({ color: 0x2e7d32 });
+
+                const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+                trunk.position.x = Math.random() * 55 - 27.5;
+                trunk.position.z = Math.random() * 55 - 27.5;
+                trunk.position.y = 1;
+                trunk.scale.y = 0.8 + Math.random() * 0.5;
+                trunk.castShadow = true;
+                trunk.receiveShadow = true;
+                scene.add(trunk);
+                obstacles.push(trunk);
+
+                const leaves = new THREE.Mesh(leavesGeometry, leavesMaterial);
+                leaves.position.x = trunk.position.x;
+                leaves.position.z = trunk.position.z;
+                leaves.position.y = trunk.position.y + trunk.scale.y / 2 + 0.7 + Math.random() * 0.3;
+                leaves.castShadow = true;
+                leaves.receiveShadow = true;
+                scene.add(leaves);
+                obstacles.push(leaves);
+            }
+        }
+
+        function loadModels() {
+            const loader = new THREE.GLTFLoader();
+
+            loader.load(
+                'wizard.glb',
+                function(gltf) {
+                    wizard = gltf.scene;
+                    wizard.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                        }
+                    });
+
+                    wizard.position.set(0, 0, 0);
+                    wizard.scale.set(1.2, 1.2, 1.2);
+                    scene.add(wizard);
+                    currentCharacter = wizard;
+
+                    mixerWizard = new THREE.AnimationMixer(wizard);
+                    if (gltf.animations.length > 0) {
+                        wizardAction = mixerWizard.clipAction(gltf.animations[0]);
+                    }
+                    wizard.userData.isJumping = false;
+                    wizard.userData.velocityY = 0;
+                    wizard.userData.collisionRadius = 0.7;
+                },
+                undefined,
+                function(error) {
+                    console.error('An error occurred loading the wizard model:', error);
+                    createPlaceholderWizard();
+                }
+            );
+
+            loader.load(
+                'cat.glb',
+                function(gltf) {
+                    cat = gltf.scene;
+                    cat.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                        }
+                    });
+
+                    cat.position.set(2, 0, 0);
+                    cat.scale.set(0.004, 0.004, 0.004);
+                    scene.add(cat);
+
+                    mixerCat = new THREE.AnimationMixer(cat);
+                    if (gltf.animations.length > 0) {
+                        catAction = mixerCat.clipAction(gltf.animations[0]);
+                    }
+                    cat.userData.isJumping = false;
+                    cat.userData.velocityY = 0;
+                    cat.userData.collisionRadius = 0.5;
+                },
+                undefined,
+                function(error) {
+                    console.error('An error occurred loading the cat model:', error);
+                    createPlaceholderCat();
+                }
+            );
+        }
+
+        function createPlaceholderWizard() {
+            const wizardGeometry = new THREE.CylinderGeometry(0.4, 0.4, 1.8, 8);
+            const wizardMaterial = new THREE.MeshStandardMaterial({ color: 0x3f51b5 });
+            wizard = new THREE.Mesh(wizardGeometry, wizardMaterial);
+            wizard.position.set(0, 0.9, 0);
+            wizard.castShadow = true;
+            scene.add(wizard);
+            currentCharacter = wizard;
+            wizard.userData.isJumping = false;
+            wizard.userData.velocityY = 0;
+            wizard.userData.collisionRadius = 0.7;
+        }
+
+        function createPlaceholderCat() {
+            const catGeometry = new THREE.SphereGeometry(0.4, 16, 16);
+            const catMaterial = new THREE.MeshStandardMaterial({ color: 0xff9800 });
+            cat = new THREE.Mesh(catGeometry, catMaterial);
+            cat.position.set(2, 0.4, 0);
+            cat.castShadow = true;
+            scene.add(cat);
+            cat.userData.isJumping = false;
+            cat.userData.velocityY = 0;
+            cat.userData.collisionRadius = 0.5;
+        }
+
+        function spawnShrimp(shrimpModel) {
+            const spawnRadius = 25;
+            let foundSafePosition = false;
+            let attempts = 0;
+            const shrimpCollisionRadius = 0.5;
+
+            while (!foundSafePosition && attempts < 50) {
+                const randomX = Math.random() * spawnRadius * 2 - spawnRadius;
+                const randomZ = Math.random() * spawnRadius * 2 - spawnRadius;
+                shrimpModel.position.set(randomX, 0.2, randomZ);
+
+                const shrimpSphere = new THREE.Sphere(shrimpModel.position, shrimpCollisionRadius);
+                let isColliding = false;
+
+                for (const obstacle of obstacles) {
+                    const obstacleBox = new THREE.Box3().setFromObject(obstacle);
+                    if (obstacleBox.intersectsSphere(shrimpSphere)) {
+                        isColliding = true;
+                        break;
+                    }
+                }
+
+                if (!isColliding) {
+                    foundSafePosition = true;
+                }
+                attempts++;
+            }
+        }
+
+        function loadShrimp() {
+            const loader = new THREE.GLTFLoader();
+            const shrimpCount = 10;
+
+            for (let i = 0; i < shrimpCount; i++) {
+                loader.load(
+                    'shrimp.glb',
+                    function(gltf) {
+                        const shrimpModel = gltf.scene;
+                        shrimpModel.scale.set(0.2, 0.2, 0.2);
+
+                        spawnShrimp(shrimpModel);
+
+                        shrimpModel.castShadow = true;
+                        shrimpModel.receiveShadow = true;
+
+                        const shrimpLight = new THREE.PointLight(0x00ffff, 0.5, 2);
+                        shrimpLight.position.copy(shrimpModel.position);
+                        scene.add(shrimpLight);
+                        shrimpModel.userData.light = shrimpLight;
+
+                        scene.add(shrimpModel);
+                        shrimp.push(shrimpModel);
+                    },
+                    undefined,
+                    function(error) {
+                        console.error('An error occurred loading the shrimp model:', error);
+                        const shrimpPlaceholder = new THREE.SphereGeometry(0.3, 16, 16);
+                        const shrimpMaterial = new THREE.MeshStandardMaterial({ color: 0x9c27b0, emissive: 0x6a1b9a, emissiveIntensity: 0.5 });
+                        const placeholder = new THREE.Mesh(shrimpPlaceholder, shrimpMaterial);
+                        spawnShrimp(placeholder);
+                        scene.add(placeholder);
+                        shrimp.push(placeholder);
+                    }
+                );
+            }
+        }
+        
+        function loadGhostModel() {
+            const loader = new THREE.GLTFLoader();
+            loader.load(
+                'ghost.glb',
+                function(gltf) {
+                    ghostModel = gltf.scene;
+                    ghostModel.scale.set(2.5, 2.5, 2.5);
+                    ghostModel.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                            const ghostMaterial = new THREE.MeshStandardMaterial({
+                                map: child.material.map,
+                                color: new THREE.Color(0x99aaff),
+                                transparent: true,
+                                opacity: 0.5,
+                            });
+                            child.material = ghostMaterial;
+                        }
+                    });
+                    
+                    mixerGhost = new THREE.AnimationMixer(ghostModel);
+                    if (gltf.animations.length > 0) {
+                        ghostAction = mixerGhost.clipAction(gltf.animations[0]);
+                        ghostAction.play();
+                    }
+                    createEnemies();
+                },
+                undefined,
+                function(error) {
+                    console.error('An error occurred loading the ghost model:', error);
+                    createFallbackEnemies();
+                }
+            );
+        }
+
+        function createEnemies() {
+            if (!ghostModel) {
+                createFallbackEnemies();
+                return;
+            }
+
+            const enemyCount = 10;
+            for (let i = 0; i < enemyCount; i++) {
+                const enemy = ghostModel.clone();
+                enemy.position.x = Math.random() * 40 - 20;
+                enemy.position.z = Math.random() * 40 - 20;
+                enemy.position.y = 0.5;
+                enemy.userData.direction = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+                enemy.userData.speed = 0.05 + Math.random() * 0.03;
+                enemy.castShadow = true;
+                scene.add(enemy);
+                enemies.push(enemy);
+            }
+        }
+        
+        function createFallbackEnemies() {
+            const enemyCount = 10;
+            const enemyGeometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            const enemyMaterial = new THREE.MeshStandardMaterial({ color: 0xff0000, transparent: true, opacity: 0.7 });
+
+            for (let i = 0; i < enemyCount; i++) {
+                const enemy = new THREE.Mesh(enemyGeometry, enemyMaterial);
+                enemy.position.x = Math.random() * 40 - 20;
+                enemy.position.z = Math.random() * 40 - 20;
+                enemy.position.y = 0.75;
+                enemy.userData.direction = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+                enemy.userData.speed = 0.05 + Math.random() * 0.03;
+                enemy.castShadow = true;
+                scene.add(enemy);
+                enemies.push(enemy);
+            }
+        }
+        
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function onKeyDown(event) {
+            if (gameOver) return;
+
+            const isMovementKey = ['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright'].includes(event.key.toLowerCase());
+            if (isMovementKey) {
+                if (wizardAction && !wizardAction.isRunning()) wizardAction.play();
+                if (catAction && !catAction.isRunning()) catAction.play();
+            }
+
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                switchCharacter();
+            }
+            if (event.key === ' ' && currentCharacter && !currentCharacter.userData.isJumping) {
+                currentCharacter.userData.isJumping = true;
+                currentCharacter.userData.velocityY = 0.3;
+            }
+            keys[event.key.toLowerCase()] = true;
+        }
+
+        function onKeyUp(event) {
+            if (gameOver) return;
+            keys[event.key.toLowerCase()] = false;
+
+            const isMovementKey = ['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright'].includes(event.key.toLowerCase());
+            const anyMovementKeyPressed = ['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright'].some(key => keys[key]);
+            if (isMovementKey && !anyMovementKeyPressed) {
+                if (wizardAction) wizardAction.stop();
+                if (catAction) catAction.stop();
+            }
+        }
+
+        function switchCharacter() {
+            if (currentCharacter === wizard) {
+                currentCharacter = cat;
+                document.getElementById('characterName').textContent = 'Cat';
+                document.getElementById('wizardBtn').classList.remove('active');
+                document.getElementById('catBtn').classList.add('active');
+            } else {
+                currentCharacter = wizard;
+                document.getElementById('characterName').textContent = 'Wizard';
+                document.getElementById('catBtn').classList.remove('active');
+                document.getElementById('wizardBtn').classList.add('active');
+            }
+        }
+
+        function checkCollision(character, prevPos) {
+            const characterBoundingSphere = new THREE.Sphere(character.position, character.userData.collisionRadius);
+        
+            for (const obstacle of obstacles) {
+                const obstacleBox = new THREE.Box3().setFromObject(obstacle);
+                if (obstacleBox.intersectsSphere(characterBoundingSphere)) {
+                    character.position.copy(prevPos);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function update() {
+            const delta = clock.getDelta();
+            
+            if (mixerWizard) mixerWizard.update(delta);
+            if (mixerCat) mixerCat.update(delta);
+            if (mixerGhost) mixerGhost.update(delta);
+            
+            if (gameOver) {
+                return;
+            }
+
+            const speed = 0.1;
+            const prevPos = currentCharacter.position.clone();
+            let moved = false;
+
+            if (keys['w'] || keys['arrowup']) {
+                currentCharacter.position.z -= speed;
+                moved = true;
+            }
+            if (keys['s'] || keys['arrowdown']) {
+                currentCharacter.position.z += speed;
+                moved = true;
+            }
+            if (keys['a'] || keys['arrowleft']) {
+                currentCharacter.position.x -= speed;
+                moved = true;
+            }
+            if (keys['d'] || keys['arrowright']) {
+                currentCharacter.position.x += speed;
+                moved = true;
+            }
+
+            if (moved) {
+                if (checkCollision(currentCharacter, prevPos)) {
+                } else {
+                    const movementDirection = new THREE.Vector3().subVectors(currentCharacter.position, prevPos);
+                    if (movementDirection.length() > 0.01) {
+                        const targetPoint = new THREE.Vector3().addVectors(currentCharacter.position, movementDirection);
+                        currentCharacter.lookAt(targetPoint.x, currentCharacter.position.y, targetPoint.z);
+                    }
+                }
+            } else {
+                 if (wizardAction) wizardAction.stop();
+                 if (catAction) catAction.stop();
+            }
+            
+            if (currentCharacter.userData.isJumping) {
+                currentCharacter.position.y += currentCharacter.userData.velocityY;
+                currentCharacter.userData.velocityY -= 0.02;
+
+                if (currentCharacter.position.y <= 0) {
+                    currentCharacter.position.y = 0;
+                    currentCharacter.userData.isJumping = false;
+                    currentCharacter.userData.velocityY = 0;
+                }
+            }
+
+            if (wizard && cat) {
+                const follower = currentCharacter === wizard ? cat : wizard;
+                const followDistance = 3;
+                const leashDistance = 10;
+                const distance = currentCharacter.position.distanceTo(follower.position);
+
+                if (distance > followDistance) {
+                    const direction = new THREE.Vector3().subVectors(currentCharacter.position, follower.position).normalize();
+                    follower.position.add(direction.multiplyScalar(0.05));
+                }
+
+                follower.lookAt(currentCharacter.position.x, follower.position.y, currentCharacter.position.z);
+
+                if (distance > leashDistance) {
+                    gameOver = true;
+                    showGameOver("Game Over!", "Your companion wandered too far away!");
+                }
+            }
+            
+            enemies.forEach(enemy => {
+                enemy.position.add(enemy.userData.direction.clone().multiplyScalar(enemy.userData.speed));
+                
+                if (enemy.position.x > 29 || enemy.position.x < -29) {
+                    enemy.userData.direction.x *= -1;
+                }
+                if (enemy.position.z > 29 || enemy.position.z < -29) {
+                    enemy.userData.direction.z *= -1;
+                }
+                enemy.lookAt(enemy.position.x + enemy.userData.direction.x, enemy.position.y, enemy.position.z + enemy.userData.direction.z);
+            });
+
+            if (currentCharacter) {
+                camera.position.x = currentCharacter.position.x;
+                camera.position.z = currentCharacter.position.z + 10;
+                camera.position.y = currentCharacter.position.y + 5;
+                camera.lookAt(currentCharacter.position);
+            }
+
+            checkShrimpCollisions();
+            checkEnemyCollisions();
+
+            for (const s of shrimp) {
+                if (s) s.rotation.y += 0.02;
+            }
+        }
+
+        function checkShrimpCollisions() {
+            if (!currentCharacter) return;
+
+            for (let i = shrimp.length - 1; i >= 0; i--) {
+                const s = shrimp[i];
+                if (!s) continue;
+
+                const distance = currentCharacter.position.distanceTo(s.position);
+                const collisionRadius = 1.0;
+
+                if (distance < collisionRadius) {
+                    scene.remove(s);
+                    if (s.userData.light) {
+                        scene.remove(s.userData.light);
+                    }
+                    shrimp.splice(i, 1);
+
+                    orbCount++;
+                    document.getElementById('orbCount').textContent = orbCount;
+
+                    if (orbCount >= 10) {
+                        gameOver = true;
+                        showGameOver("Congratulations!", "You've collected all the magical shrimps!");
+                    }
+                }
+            }
+        }
+        
+        function checkEnemyCollisions() {
+            if (!currentCharacter) return;
+
+            for (const enemy of enemies) {
+                const distance = currentCharacter.position.distanceTo(enemy.position);
+                if (distance < 1.0) {
+                    gameOver = true;
+                    showGameOver("Game Over!", "You were caught by a wandering spirit!");
+                    break;
+                }
+            }
+        }
+
+        function showGameOver(title, message) {
+            document.getElementById('gameOverTitle').textContent = title;
+            document.getElementById('gameOverMessage').textContent = message;
+            document.getElementById('gameOver').style.display = 'block';
+            gameOver = true;
+
+            if (wizardAction) wizardAction.stop();
+            if (catAction) catAction.stop();
+            if (ghostAction) ghostAction.stop();
+            
+            keys = {};
+
+            if (audio) {
+                audio.pause(); // Hentikan audio saat game over
+            }
+        }
+
+        function animate() {
+            animationFrameId = requestAnimationFrame(animate);
+            update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('load', init);
+
+        document.getElementById('restartButton').addEventListener('click', function() {
+            document.getElementById('gameOver').style.display = 'none';
+            orbCount = 0;
+            document.getElementById('orbCount').textContent = orbCount;
+            gameOver = false;
+            
+            shrimp.forEach(s => { if(s) { scene.remove(s); if(s.userData.light) scene.remove(s.userData.light); } });
+            enemies.forEach(e => { if(e) scene.remove(e); });
+            obstacles.forEach(o => { if(o) scene.remove(o); });
+            
+            shrimp = [];
+            enemies = [];
+            obstacles = [];
+            
+            createEnvironment();
+            loadShrimp();
+            createEnemies();
+
+            if (wizard) wizard.position.set(0, 0, 0);
+            if (cat) cat.position.set(2, 0, 0);
+            currentCharacter = wizard;
+            document.getElementById('characterName').textContent = 'Wizard';
+            document.getElementById('wizardBtn').classList.add('active');
+            document.getElementById('catBtn').classList.remove('active');
+
+            if (mixerWizard) mixerWizard.stopAllAction();
+            if (mixerCat) mixerCat.stopAllAction();
+            if (mixerGhost) {
+                mixerGhost.stopAllAction();
+                if (ghostAction) ghostAction.play();
+            }
+
+            keys = {};
+
+            if(animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            animate();
+
+            if (audio) {
+                audio.currentTime = 0;
+                audio.play(); // Putar ulang audio saat game restart
+            }
+        });
+
+        document.getElementById('wizardBtn').addEventListener('click', function() {
+            if (currentCharacter !== wizard) {
+                switchCharacter();
+            }
+        });
+
+        document.getElementById('catBtn').addEventListener('click', function() {
+            if (currentCharacter !== cat) {
+                switchCharacter();
+            }
+        });
+    </script>
+</body>
+</html>
